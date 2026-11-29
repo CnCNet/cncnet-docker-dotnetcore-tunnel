@@ -4,3 +4,4 @@ out/
 TestResults/
 
 Dockerfile
+.env

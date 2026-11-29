@@ -1,55 +1,32 @@
-# Ubuntu base image
-FROM ubuntu:latest
+# Download stage: fetch the self-contained Rowtag release
+FROM debian:bookworm-slim AS download
 
-# Avoid interactive prompts
-ENV DEBIAN_FRONTEND=noninteractive
-
-# Install prerequisites and .NET 9 from dotnet backports
 RUN apt-get update && \
-    apt-get install -y software-properties-common wget unzip libssl-dev ca-certificates && \
-    add-apt-repository ppa:dotnet/backports -y && \
-    apt-get update && \
-    apt-get install -y \
-        dotnet-sdk-10.0 \
-        aspnetcore-runtime-10.0 \
-        dotnet-runtime-10.0 && \
+    apt-get install -y --no-install-recommends wget unzip ca-certificates && \
     rm -rf /var/lib/apt/lists/*
 
-# Create a non-root user
-RUN groupadd -r cncnet && \
-    useradd -r -g cncnet -d /app -s /sbin/nologin cncnet
-
-# Working directory
-WORKDIR /app
-
 # Repo details
-ARG OWNER=Rans4ckeR
+ARG OWNER=Rowtag
 ARG REPO=cncnet-server
 ARG BASE_URL=https://github.com/${OWNER}/${REPO}/releases/download
+ARG VERSION=v4.2.0
 
-# Last known .NET 10 compatible release
-ARG VERSION=v4.0.36
-
-# Download EXACT asset by architecture
-ARG ARCH=x86_64
-RUN if [ "$ARCH" = "x86_64" ]; then \
-        URL="https://github.com/Rans4ckeR/cncnet-server/releases/download/v4.0.33/cncnet-server-v4.0.33-net10.0-V2+V3-linux-x64.zip"; \
-    else \
-        URL="https://github.com/Rans4ckeR/cncnet-server/releases/download/v4.0.33/cncnet-server-v4.0.33-net10.0-V2+V3-linux-arm64.zip"; \
-    fi && \
-    wget "$URL" -O /tmp/cncnet.zip && \
+# Download EXACT asset by architecture (TARGETARCH is set by docker buildx)
+ARG TARGETARCH=amd64
+RUN if [ "$TARGETARCH" = "arm64" ]; then RID=linux-arm64; else RID=linux-x64; fi && \
+    wget "${BASE_URL}/${VERSION}/cncnet-server-${VERSION}-${RID}.zip" -O /tmp/cncnet.zip && \
     unzip /tmp/cncnet.zip -d /app && \
-    rm /tmp/cncnet.zip && \
     chmod +x /app/cncnet-server
 
+# Runtime stage: binary is self-contained, only native deps needed
+FROM mcr.microsoft.com/dotnet/runtime-deps:10.0
 
-# Permissions and logs
-RUN chmod +x /app/cncnet-server && \
-    mkdir -p /logs && \
-    chown -R cncnet:cncnet /app /logs
+WORKDIR /app
+COPY --from=download --chown=app:app /app /app
+RUN mkdir -p /logs /app/logs && chown app:app /logs /app/logs
 
-# Drop privileges
-USER cncnet
+# Drop privileges (non-root user shipped with the .NET image)
+USER app
 
 # Expose ports
 EXPOSE 50000/tcp 50000/udp 50001/tcp 50001/udp 8054/udp 3478/udp
@@ -60,4 +37,4 @@ ENV PORT1=50001
 ENV PORT2=50000
 
 # Run the tunnel and tee logs
-CMD ["sh", "-c", "/app/cncnet-server --name \"${SERVER_NAME}\" --2 --3 --m 200 --p ${PORT1} --p2 ${PORT2} 2>&1 | tee /logs/cncnet-server.log"]
+CMD ["sh", "-c", "/app/cncnet-server --name \"${SERVER_NAME}\" --maxclients 200 --port ${PORT1} --portv2 ${PORT2} 2>&1 | tee /logs/cncnet-server.log"]

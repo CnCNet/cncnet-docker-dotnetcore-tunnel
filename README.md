@@ -2,9 +2,50 @@
 
 This repository contains Dockerfiles to create a CnCNet tunnel server in Docker using .NET 8/.NET 9/.NET 10 Core technology.
 
+> **.NET 10 onward uses a different upstream.** The .NET 10 `Dockerfile` pulls the server from [Rowtag/cncnet-server](https://github.com/Rowtag/cncnet-server). The .NET 8 and .NET 9 images still pull the older [Rans4ckeR/cncnet-server](https://github.com/Rans4ckeR/cncnet-server) builds and get no more updates.
+>
+> What is different in the .NET 10 image:
+> - The Rowtag release is a self-contained binary, so the image no longer installs .NET. It is built on `mcr.microsoft.com/dotnet/runtime-deps:10.0` and is about 290MB instead of 1.3GB.
+> - The command-line options are different (see [Tunnel options](#tunnel-options)). The old `--2 --3 --m --p --p2` flags do not work on .NET 10.
+> - Settings can also be set with `CNCNET_*` environment variables. Nested keys use double underscores, for example `CNCNET_MASTERSERVER__PASSWORD`.
+> - A web dashboard runs inside the container on TCP 1337. It is not published by default. If you publish it, set `CNCNET_MAINTENANCE__PASSWORD` first, because it has no password otherwise.
+> - The container runs as the non-root `app` user.
+
 [![Docker Image CI - dotnet10](https://github.com/CnCNet/cncnet-docker-dotnetcore-tunnel/actions/workflows/publish-docker-image-dotnet10.yml/badge.svg)](https://github.com/CnCNet/cncnet-docker-dotnetcore-tunnel/actions/workflows/publish-docker-image-dotnet10.yml)
 [![Docker Image CI - dotnet9](https://github.com/CnCNet/cncnet-docker-dotnetcore-tunnel/actions/workflows/publish-docker-image-dotnet9.yml/badge.svg)](https://github.com/CnCNet/cncnet-docker-dotnetcore-tunnel/actions/workflows/publish-docker-image-dotnet9.yml)
 [![Docker Image CI - dotnet8](https://github.com/CnCNet/cncnet-docker-dotnetcore-tunnel/actions/workflows/publish-docker-image-dotnet8.yml/badge.svg)](https://github.com/CnCNet/cncnet-docker-dotnetcore-tunnel/actions/workflows/publish-docker-image-dotnet8.yml)
+
+---
+
+## Quick Start (Docker Compose)
+
+The `.env` file is the only file you need to edit. It holds the server name, ports and passwords.
+
+```sh
+git clone https://github.com/CnCNet/cncnet-docker-dotnetcore-tunnel.git
+cd cncnet-docker-dotnetcore-tunnel
+cp .env.example .env
+nano .env
+docker compose up -d
+```
+
+`.env` is ignored by git, so your passwords are never committed. The `CNCNET_*` password settings only apply to the .NET 10 (Rowtag) image.
+
+Useful commands:
+
+```sh
+# View logs
+docker compose logs -f
+
+# Apply changes after editing .env
+docker compose up -d
+
+# Update to a newer Dockerfile
+git pull && docker compose up -d --build
+
+# Stop
+docker compose down
+```
 
 ---
 
@@ -72,7 +113,47 @@ docker run -d --name my-tunnel-server \
     my-tunnel-server
 ```
 
-You can edit your dockerfile to contain extra tunnel options using the options below:
+### Tunnel options
+
+You can edit your dockerfile to add extra tunnel options.
+
+#### .NET 10 (Rowtag)
+
+```
+SERVER OPTIONS:
+  --name, -n <name>         Server name shown in server list
+  --maxclients, -m <n>      Maximum clients (default: 200)
+  --timeout, -t <sec>       Client timeout in seconds (default: 60)
+
+TUNNEL OPTIONS:
+  --port, -p <port>         V3 tunnel UDP port (default: 50001)
+  --iplimit, -l <n>         Max clients per IP for V3 (default: 8)
+  --portv2 <port>           V2 tunnel port (default: 50000)
+  --iplimitv2 <n>           Max requests per IP for V2 (default: 4)
+  --nop2p                   Disable STUN/P2P servers
+
+MASTER SERVER:
+  --nomaster                Don't register to master server
+  --master <url>            Master server URL
+  --masterpw <pw>           Master server password
+
+OTHER:
+  --maintpw <pw>            Maintenance / web dashboard password
+  --nostatus                Disable the web dashboard
+  --statusport <port>       Web dashboard TCP port (default: 1337)
+  --logdir <dir>            Log directory (default: logs)
+  --verbose, -v             Debug logging
+```
+
+V2 and V3 tunnels are on by default, so no flag is needed to enable them. Passwords are better passed as environment variables than in the command, for example `-e CNCNET_MASTERSERVER__PASSWORD="masterpassword"`.
+
+So your .NET 10 dockerfile run command may end up looking like
+```
+CMD ["sh", "-c", "/app/cncnet-server --name \"CnCNet UK | cncnet.org\" --maxclients 200 --port 50001 --portv2 50000 2>&1 | tee /logs/cncnet-server.log"]
+```
+
+#### .NET 8 / .NET 9 (Rans4ckeR)
+
 ```
 Options:
   -?, -h, --help                                        Show help and usage information
@@ -112,7 +193,7 @@ Options:
   -c, --client-timeout                                  Client timeout in seconds [default: 60]
 ```
 
-So your dockerfile run command may end up looking like 
+So your .NET 8 / .NET 9 dockerfile run command may end up looking like
 ```
 CMD ./cncnet-server --name "CnCNet UK | cncnet.org" --2 --3 --m 200 --p 50001 --p2 50000 --masp "masterpassword" > cncnet-server.log 2>&1 && tail -f
 ```
@@ -120,37 +201,7 @@ For example to change the servername and the official password needed to recogni
 
 
 ### 3a. Using Docker Compose (Optional)
-For easier management, a docker-compose.yml is now included, you can simply update the SERVER_NAME variable and run docker compose up -d to get going alongside the Dockerfile(dotnet8 or 9) included in the same directory. 
-
-```yml
-services:
-  cncnet:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: cncnet-server
-    restart: unless-stopped
-    environment:
-      SERVER_NAME: "MyTunnel"
-      PORT1: 50001
-      PORT2: 50000
-    ports:
-      - "50000:50000/tcp"
-      - "50000:50000/udp"
-      - "50001:50001/tcp"
-      - "50001:50001/udp"
-      - "8054:8054/udp"
-      - "3478:3478/udp"
-    volumes:
-      - cncnet-logs:/logs
-    cap_add:
-      - NET_RAW
-      - NET_ADMIN
-
-volumes:
-  cncnet-logs:
-
-```
+See [Quick Start (Docker Compose)](#quick-start-docker-compose). To build the .NET 8 or .NET 9 image with compose, change `dockerfile: Dockerfile` in `docker-compose.yml` to `dockerfile-dotnet8` or `dockerfile-dotnet9`.
 
 ## Sponsored by
 

@@ -5,15 +5,13 @@ services:
       dockerfile: Dockerfile
     container_name: cncnet-server
     restart: unless-stopped
-    environment:
-      SERVER_NAME: "MyTunnel"
-      PORT1: 50001
-      PORT2: 50000
+    # All settings live in .env (copy .env.example and edit it)
+    env_file: .env
     ports:
-      - "50000:50000/tcp"
-      - "50000:50000/udp"
-      - "50001:50001/tcp"
-      - "50001:50001/udp"
+      - "${PORT2:-50000}:${PORT2:-50000}/tcp"
+      - "${PORT2:-50000}:${PORT2:-50000}/udp"
+      - "${PORT1:-50001}:${PORT1:-50001}/tcp"
+      - "${PORT1:-50001}:${PORT1:-50001}/udp"
       - "8054:8054/udp"
       - "3478:3478/udp"
     volumes:
