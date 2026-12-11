@@ -19,7 +19,7 @@ RUN if [ "$TARGETARCH" = "arm64" ]; then RID=linux-arm64; else RID=linux-x64; fi
     chmod +x /app/cncnet-server
 
 # Runtime stage: binary is self-contained, only native deps needed
-FROM mcr.microsoft.com/dotnet/runtime-deps:10.0
+FROM mcr.microsoft.com/dotnet/runtime-deps:11.0
 
 WORKDIR /app
 COPY --from=download --chown=app:app /app /app
